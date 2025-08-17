@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DSA Adventure Game</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Fira Code', monospace;
+        }
+        .terminal-container {
+            background-color: #1a202c; /* bg-gray-900 */
+            color: #48bb78; /* text-green-400 */
+        }
+        .blinking-cursor {
+            animation: blink 1s step-start infinite;
+        }
+        @keyframes blink {
+            50% {
+                visibility: hidden;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-green-400 p-4 min-h-screen flex items-center justify-center">
+
+    <div class="terminal-container max-w-4xl w-full h-[80vh] rounded-xl shadow-2xl p-6 overflow-hidden flex flex-col border-2 border-green-400">
+        <h1 class="text-2xl font-bold mb-4 text-green-300">DSA Adventure</h1>
+        <div id="output" class="flex-grow overflow-y-auto mb-4 p-2 rounded-lg bg-gray-800 text-sm">
+            <!-- Game output will appear here -->
+        </div>
+        <div class="flex items-center space-x-2 border-t pt-2 border-gray-700">
+            <span class="text-green-500 font-bold">cmd:</span>
+            <input type="text" id="commandInput" class="flex-grow bg-transparent outline-none caret-green-500" autofocus>
+            <span class="blinking-cursor">_</span>
+        </div>
+    </div>
+
+    <script>
+        // --- DATA STRUCTURES & ALGORITHMS ---
+        
+        // 1. Graph Data Structure (using a Map for an Adjacency List)
+        // This represents the game world with rooms (nodes) and paths (edges).
+        const gameMap = new Map();
+        
+        function addRoom(id, description, exits, items) {
+            gameMap.set(id, {
+                description: description,
+                exits: new Map(Object.entries(exits)),
+                items: items || [],
+            });
+        }
+
+        // Add rooms to our game world
+        addRoom('start', 'You are in a dimly lit chamber. A single flickering torch hangs on the wall. There is a wooden door to the north.', { 'north': 'hallway' }, ['torch']);
+        addRoom('hallway', 'A long, dusty hallway. The air is cold and still. To the south is the chamber you came from. To the east is a locked door.', { 'south': 'start', 'east': 'locked_room' });
+        addRoom('locked_room', 'The door is locked. You need a key. There is no other way out.', { 'west': 'hallway' });
+        addRoom('courtyard', 'You have emerged into a peaceful, sunlit courtyard. A fountain stands in the center.', { 'west': 'hallway' }, ['key']);
+        
+        // 2. Stack Data Structure (to track player history)
+        // This allows the player to "go back" to a previous location.
+        class Stack {
+            constructor() {
+                this.items = [];
+            }
+            push(element) {
+                this.items.push(element);
+            }
+            pop() {
+                if (this.isEmpty()) {
+                    return null;
+                }
+                return this.items.pop();
+            }
+            peek() {
+                if (this.isEmpty()) {
+                    return null;
+                }
+                return this.items[this.items.length - 1];
+            }
+            isEmpty() {
+                return this.items.length === 0;
+            }
+        }
+
+        // 3. Queue Data Structure (for a simple quest system)
+        // This stores a sequence of tasks to be completed.
+        class Queue {
+            constructor() {
+                this.items = [];
+            }
+            enqueue(element) {
+                this.items.push(element);
+            }
+            dequeue() {
+                if (this.isEmpty()) {
+                    return null;
+                }
+                return this.items.shift();
+            }
+            isEmpty() {
+                return this.items.length === 0;
+            }
+            peek() {
+                if (this.isEmpty()) {
+                    return null;
+                }
+                return this.items[0];
+            }
+        }
+        
+        // --- GAME STATE AND CORE LOGIC ---
+        const output = document.getElementById('output');
+        const commandInput = document.getElementById('commandInput');
+        
+        let playerState = {
+            currentRoom: 'start',
+            inventory: [],
+            visitedRooms: new Set(),
+        };
+        
+        const historyStack = new Stack();
+        const questQueue = new Queue();
+        questQueue.enqueue('Find the key to the locked room.');
+        questQueue.enqueue('Find a way out of the courtyard.');
+
+        // --- Functions for game actions ---
+
+        function display(text) {
+            output.innerHTML += `<div>> ${text}</div>`;
+            output.scrollTop = output.scrollHeight; // Auto-scroll to bottom
+        }
+
+        function displayRoomInfo() {
+            const currentRoom = gameMap.get(playerState.currentRoom);
+            if (!currentRoom) {
+                display("Error: You're in an unknown location.");
+                return;
+            }
+            display(`\n${currentRoom.description}`);
+            if (currentRoom.items.length > 0) {
+                display(`You see a ${currentRoom.items.join(', ')} here.`);
+            }
+            const exits = Array.from(currentRoom.exits.keys()).join(', ');
+            display(`Exits: [${exits}]`);
+        }
+
+        function move(direction) {
+            const currentRoomData = gameMap.get(playerState.currentRoom);
+            const nextRoomId = currentRoomData.exits.get(direction.toLowerCase());
+
+            if (nextRoomId === 'locked_room' && !playerState.inventory.includes('key')) {
+                display("The door is locked.");
+                return;
+            }
+            
+            if (nextRoomId) {
+                historyStack.push(playerState.currentRoom); // Use the Stack
+                playerState.currentRoom = nextRoomId;
+                playerState.visitedRooms.add(nextRoomId); // Use the Set
+                displayRoomInfo();
+
+                // Simple quest check
+                if (nextRoomId === 'courtyard' && questQueue.peek() === 'Find the key to the locked room.') {
+                    questQueue.dequeue();
+                    display("\nQuest Complete: 'Find the key to the locked room.'");
+                    display(`New Quest: '${questQueue.peek()}'`);
+                }
+            } else {
+                display(`You can't go that way.`);
+            }
+        }
+        
+        function take(item) {
+            const currentRoomData = gameMap.get(playerState.currentRoom);
+            const itemIndex = currentRoomData.items.indexOf(item.toLowerCase());
+
+            if (itemIndex !== -1) {
+                playerState.inventory.push(currentRoomData.items.splice(itemIndex, 1)[0]);
+                display(`You took the ${item.toLowerCase()}.`);
+            } else {
+                display(`There is no ${item.toLowerCase()} here.`);
+            }
+        }
+
+        function showInventory() {
+            if (playerState.inventory.length > 0) {
+                // Sorting Algorithm (Array.prototype.sort)
+                // This demonstrates a basic sorting operation.
+                const sortedInventory = [...playerState.inventory].sort();
+                display(`Your inventory: [${sortedInventory.join(', ')}]`);
+            } else {
+                display('Your inventory is empty.');
+            }
+        }
+        
+        function goBack() {
+            const previousRoom = historyStack.pop();
+            if (previousRoom) {
+                playerState.currentRoom = previousRoom;
+                display(`You went back to the previous room.`);
+                displayRoomInfo();
+            } else {
+                display("You can't go back any further.");
+            }
+        }
+
+        // 4. Searching Algorithm (Breadth-First Search)
+        // This is a more complex algorithm to find an item in the game world.
+        function findItem(item) {
+            display(`Searching for ${item}...`);
+            const queue = new Queue();
+            const visited = new Set();
+            
+            queue.enqueue(playerState.currentRoom);
+            visited.add(playerState.currentRoom);
+            
+            let found = false;
+            
+            while (!queue.isEmpty()) {
+                const currentRoomId = queue.dequeue();
+                const room = gameMap.get(currentRoomId);
+                
+                // Check if the item is in the current room
+                if (room.items.includes(item.toLowerCase())) {
+                    display(`The ${item} is in the ${currentRoomId}.`);
+                    found = true;
+                    break;
+                }
+                
+                // Add unvisited neighbors to the queue
+                for (const [direction, nextRoomId] of room.exits) {
+                    if (!visited.has(nextRoomId)) {
+                        visited.add(nextRoomId);
+                        queue.enqueue(nextRoomId);
+                    }
+                }
+            }
+            
+            if (!found) {
+                display(`Could not find the ${item}.`);
+            }
+        }
+
+        // --- Command Parser ---
+        commandInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                const command = commandInput.value.trim().toLowerCase();
+                commandInput.value = '';
+                processCommand(command);
+            }
+        });
+
+        function processCommand(command) {
+            display(`$ ${command}`);
+            const [action, ...args] = command.split(' ');
+
+            switch (action) {
+                case 'go':
+                    if (args.length > 0) {
+                        move(args[0]);
+                    } else {
+                        display('Go where? e.g., "go north"');
+                    }
+                    break;
+                case 'look':
+                    displayRoomInfo();
+                    break;
+                case 'take':
+                    if (args.length > 0) {
+                        take(args[0]);
+                    } else {
+                        display('Take what? e.g., "take key"');
+                    }
+                    break;
+                case 'inventory':
+                    showInventory();
+                    break;
+                case 'back':
+                    goBack();
+                    break;
+                case 'find':
+                    if (args.length > 0) {
+                        findItem(args[0]);
+                    } else {
+                        display('Find what? e.g., "find key"');
+                    }
+                    break;
+                case 'help':
+                    display('Available commands: go [direction], look, take [item], inventory, back, find [item], help');
+                    break;
+                default:
+                    display('Invalid command. Type "help" for a list of commands.');
+                    break;
+            }
+        }
+
+        // --- Initial game start ---
+        display('Welcome to the DSA Adventure! Type "help" to see available commands.');
+        displayRoomInfo();
+    </script>
+</body>
+</html>
